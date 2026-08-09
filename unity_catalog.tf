@@ -69,11 +69,24 @@ resource "databricks_schema" "gold" {
   comment      = "Fraud aggregates and ML features"
 }
 
+# Auto Loader landing zone. Both notebooks address this as
+# /Volumes/<catalog>/bronze/landing/transactions — 01_build_lakehouse writes the
+# synthetic JSON here and the DLT pipeline streams it back out, so the volume
+# has to exist before either runs.
+resource "databricks_volume" "landing" {
+  provider     = databricks.workspace
+  name         = "landing"
+  catalog_name = databricks_catalog.meridianpay.name
+  schema_name  = databricks_schema.bronze.name
+  volume_type  = "MANAGED"
+  comment      = "Raw payment JSON landing zone for Auto Loader"
+}
+
 # --- Governance: grants demonstrating the FSI story --------------------------
 
 resource "databricks_group" "fraud_analysts" {
   provider     = databricks.workspace
-  display_name = "fraud-analysts"
+  display_name = var.analyst_group_name
 }
 
 resource "databricks_grants" "catalog" {

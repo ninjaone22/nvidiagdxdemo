@@ -8,7 +8,21 @@
 import dlt
 from pyspark.sql import functions as F
 
-CATALOG = spark.conf.get("source_catalog", "meridianpay")
+
+# Terraform passes these through the pipeline's `configuration` map, which DLT
+# surfaces as Spark conf. Defaults keep the pipeline runnable if it is ever
+# created by hand rather than by Terraform.
+def conf(key, default):
+    try:
+        value = spark.conf.get(f"spark.meridianpay.{key}")
+    except Exception:
+        return default
+    return value or default
+
+
+CATALOG = conf("catalog", "meridianpay")
+corridors = [c.strip() for c in conf("corridors", "US->MX,US->EU,US->BR,US->IN,US->PH").split(",") if c.strip()]
+known_corridors = ", ".join("'" + c.replace("'", "''") + "'" for c in corridors)
 
 # COMMAND ----------
 @dlt.table(comment="Raw transactions ingested via Auto Loader")
@@ -23,7 +37,7 @@ def bronze_transactions():
 @dlt.table(comment="Cleansed, conformed transactions")
 @dlt.expect_or_drop("valid_amount", "amount > 0")
 @dlt.expect_or_drop("has_txn_id", "txn_id IS NOT NULL")
-@dlt.expect("known_corridor", "corridor LIKE 'US->%'")
+@dlt.expect("known_corridor", f"corridor IN ({known_corridors})")
 def silver_transactions():
     return (
         dlt.read_stream("bronze_transactions")

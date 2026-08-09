@@ -4,6 +4,19 @@
 # for the analyst dashboard. All intentionally minimal to keep sandbox cost low.
 # -----------------------------------------------------------------------------
 
+# Shared configuration handed to both the interactive cluster and the DLT
+# pipeline. Keys are prefixed so they survive as ordinary Spark conf entries;
+# the notebooks read them back with a default, so either surface still runs
+# standalone (e.g. on Free Edition) without Terraform.
+locals {
+  notebook_conf = {
+    "spark.meridianpay.catalog"                = databricks_catalog.meridianpay.name
+    "spark.meridianpay.analyst_group"          = var.analyst_group_name
+    "spark.meridianpay.corridors"              = join(",", var.corridors)
+    "spark.meridianpay.unrestricted_corridors" = join(",", var.unrestricted_corridors)
+  }
+}
+
 data "databricks_spark_version" "lts" {
   provider          = databricks.workspace
   long_term_support = true
@@ -38,23 +51,25 @@ resource "databricks_cluster" "interactive" {
   autotermination_minutes = 20
   num_workers             = 0
 
-  spark_conf = {
+  # The spark.meridianpay.* keys carry the parameterized catalog, group, and
+  # corridor list into 01_build_lakehouse so the notebook hardcodes nothing.
+  spark_conf = merge(local.notebook_conf, {
     "spark.databricks.cluster.profile" = "singleNode"
     "spark.master"                     = "local[*]"
-  }
-  custom_tags = { ResourceClass = "SingleNode" }
+  })
+  custom_tags        = { ResourceClass = "SingleNode" }
   data_security_mode = "SINGLE_USER"
   single_user_name   = var.workspace_admin_email
 }
 
 # DLT pipeline implementing Silver -> Gold with data-quality expectations.
 resource "databricks_pipeline" "medallion" {
-  provider    = databricks.workspace
-  name        = "${var.prefix}-medallion"
-  catalog     = databricks_catalog.meridianpay.name
-  target      = databricks_schema.gold.name
-  serverless  = true
-  continuous  = false
+  provider   = databricks.workspace
+  name       = "${var.prefix}-medallion"
+  catalog    = databricks_catalog.meridianpay.name
+  target     = databricks_schema.gold.name
+  serverless = true
+  continuous = false
 
   library {
     notebook {
@@ -62,9 +77,7 @@ resource "databricks_pipeline" "medallion" {
     }
   }
 
-  configuration = {
-    "source_catalog" = databricks_catalog.meridianpay.name
-  }
+  configuration = local.notebook_conf
 }
 
 # Serverless SQL warehouse for the analyst dashboard / Genie.

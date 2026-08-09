@@ -102,6 +102,13 @@ corridors and a column mask redacting sender identifiers — are the concrete FS
 data-residency/PII demonstration. In a real cross-border deployment these become
 region-scoped metastores and jurisdiction-aware policies.
 
+Both overlays check membership of the group named by `analyst_group_name`.
+Members see every corridor; non-members see only `unrestricted_corridors` and a
+redacted `sender`. Keep that list a strict subset of `corridors` — if the filter
+predicate matches every row (as `corridor LIKE 'US->%'` would, since every
+generated corridor starts `US->`), the demo shows governance that isn't
+governing anything.
+
 ---
 
 ## 3. What Terraform provisions
@@ -111,9 +118,9 @@ region-scoped metastores and jurisdiction-aware policies.
 | Network | VPC, 2 private + 1 public subnet, IGW, NAT, route tables, SG, S3 endpoint | `network.tf` |
 | IAM & storage | Cross-account role, UC storage role, root + UC S3 buckets w/ policies | `iam_s3.tf` |
 | Workspace | MWS credentials, storage config, network config, E2 workspace | `workspace.tf` |
-| Governance | Metastore, assignment, storage credential, external location, catalog, medallion schemas, analyst group, grants | `unity_catalog.tf` |
+| Governance | Metastore, assignment, storage credential, external location, catalog, medallion schemas, landing volume, analyst group, grants | `unity_catalog.tf` |
 | Compute | Interactive single-node cluster, serverless SQL warehouse, DLT pipeline, notebook uploads | `compute.tf` |
-| Wiring | Providers/versions, variables, outputs | `versions.tf`, `variables.tf`, `outputs.tf` |
+| Wiring | Providers/versions, variables, outputs, remote-state stub | `versions.tf`, `variables.tf`, `outputs.tf`, `backend.tf` |
 
 ---
 
@@ -218,6 +225,18 @@ terraform init
 terraform plan
 terraform apply
 ```
+
+Or via the Makefile: `make init plan apply` (`make help` lists every target).
+
+State is local by default. `backend.tf` carries a commented S3 + DynamoDB block
+with the bootstrap commands for when it needs to be shared.
+
+> **First-apply caveat.** `compute.tf` reads workspace-scoped data sources
+> (`databricks_spark_version`, `databricks_node_type`) through a provider whose
+> `host` is an attribute of the workspace being created. Terraform cannot
+> resolve those before the workspace exists, so the first run may need staging:
+> `terraform apply -target=databricks_mws_workspaces.this` and then a plain
+> `terraform apply`. Subsequent runs are unaffected.
 
 When it finishes, `terraform output next_steps` prints the manual follow-ups
 (run the notebook, start the pipeline, build the dashboard, open Genie).

@@ -5,7 +5,21 @@
 # MAGIC plus Unity Catalog governance and an MLflow-tracked fraud model.
 
 # COMMAND ----------
-CATALOG = "meridianpay"
+# Terraform injects these as spark.meridianpay.* cluster conf. The defaults keep
+# the notebook runnable on its own (Free Edition, or an ad-hoc cluster).
+def conf(key, default):
+    try:
+        value = spark.conf.get(f"spark.meridianpay.{key}")
+    except Exception:
+        return default
+    return value or default
+
+
+CATALOG = conf("catalog", "meridianpay")
+ANALYST_GROUP = conf("analyst_group", "fraud-analysts")
+corridors = [c.strip() for c in conf("corridors", "US->MX,US->EU,US->BR,US->IN,US->PH").split(",") if c.strip()]
+unrestricted = [c.strip() for c in conf("unrestricted_corridors", "US->MX").split(",") if c.strip()]
+
 spark.sql(f"USE CATALOG {CATALOG}")
 
 # COMMAND ----------
@@ -14,8 +28,19 @@ import random, uuid
 from datetime import datetime, timedelta
 from pyspark.sql import functions as F
 
-corridors = ["US->MX", "US->EU", "US->BR", "US->IN", "US->PH"]
-currencies = {"US->MX": "MXN", "US->EU": "EUR", "US->BR": "BRL", "US->IN": "INR", "US->PH": "PHP"}
+# Destination country code -> settlement currency. Corridors whose destination
+# is not listed settle in USD.
+CURRENCY_BY_COUNTRY = {
+    "MX": "MXN", "EU": "EUR", "BR": "BRL", "IN": "INR", "PH": "PHP",
+    "GB": "GBP", "NG": "NGN", "KE": "KES", "CO": "COP", "VN": "VND",
+}
+
+
+def destination(corridor):
+    return corridor.split("->")[-1].strip()
+
+
+currencies = {c: CURRENCY_BY_COUNTRY.get(destination(c), "USD") for c in corridors}
 
 def gen_rows(n):
     base = datetime(2026, 1, 1)
@@ -45,11 +70,12 @@ raw_df.write.mode("overwrite").saveAsTable(f"{CATALOG}.bronze.transactions_raw")
 
 # COMMAND ----------
 # MAGIC %md ## 3. Customer dimension
+dest_countries = sorted({destination(c) for c in corridors})
 cust = spark.range(1, 8001).select(
     F.concat(F.lit("receiver_"), F.col("id")).alias("receiver"),
     (F.rand() * 3).cast("int").alias("risk_band"),
-    F.element_at(F.array(*[F.lit(x) for x in ["MX","EU","BR","IN","PH"]]),
-                 (F.rand()*5+1).cast("int")).alias("dest_country"),
+    F.element_at(F.array(*[F.lit(x) for x in dest_countries]),
+                 (F.rand() * len(dest_countries) + 1).cast("int")).alias("dest_country"),
 )
 cust.write.mode("overwrite").saveAsTable(f"{CATALOG}.silver.customers")
 
@@ -83,9 +109,20 @@ gold.write.mode("overwrite").saveAsTable(f"{CATALOG}.gold.transaction_features")
 
 # COMMAND ----------
 # MAGIC %md ## 6. Governance — row filter + column mask (the FSI talking point)
+# Members of the analyst group see every corridor; everyone else is scoped to
+# the unrestricted list. Note the filter has to name a corridor subset to
+# actually restrict anything — a predicate like `corridor LIKE 'US->%'` matches
+# every row this generator produces and would silently be a no-op.
+def sql_str(value):
+    return "'" + value.replace("'", "''") + "'"
+
+
+scope = ", ".join(sql_str(c) for c in unrestricted)
+scope_predicate = f"corridor IN ({scope})" if unrestricted else "FALSE"
+
 spark.sql(f"""
 CREATE OR REPLACE FUNCTION {CATALOG}.gold.corridor_filter(corridor STRING)
-RETURN is_account_group_member('fraud-analysts') OR corridor LIKE 'US->%'
+RETURN is_account_group_member({sql_str(ANALYST_GROUP)}) OR {scope_predicate}
 """)
 spark.sql(f"""
 ALTER TABLE {CATALOG}.gold.transaction_features
@@ -93,7 +130,7 @@ SET ROW FILTER {CATALOG}.gold.corridor_filter ON (corridor)
 """)
 spark.sql(f"""
 CREATE OR REPLACE FUNCTION {CATALOG}.gold.mask_sender(s STRING)
-RETURN CASE WHEN is_account_group_member('fraud-analysts') THEN s ELSE 'REDACTED' END
+RETURN CASE WHEN is_account_group_member({sql_str(ANALYST_GROUP)}) THEN s ELSE 'REDACTED' END
 """)
 spark.sql(f"""
 ALTER TABLE {CATALOG}.gold.transaction_features

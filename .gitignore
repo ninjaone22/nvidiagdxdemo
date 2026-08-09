@@ -1,16 +1,24 @@
+# Provider binaries and local state
 .terraform/
 *.tfstate
 *.tfstate.*
 crash.log
 crash.*.log
-terraform.tfvars
+
+# Variable files hold real credentials. terraform.tfvars.example does not match
+# *.tfvars, so it stays tracked without needing a negation.
 *.tfvars
-!terraform.tfvars.example
 *.tfplan
+
+# .terraform.lock.hcl is deliberately NOT ignored. This is a root module, so the
+# lock file is committed to pin provider hashes across machines and CI.
+
+# Local overrides
 override.tf
 override.tf.json
 *_override.tf
 *_override.tf.json
 .terraformrc
 terraform.rc
+
 .DS_Store

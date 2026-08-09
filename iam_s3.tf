@@ -79,9 +79,13 @@ resource "aws_s3_bucket_public_access_block" "unity_catalog" {
 
 data "aws_caller_identity" "current" {}
 
+data "aws_partition" "current" {}
+
 locals {
   uc_role_name = "${var.prefix}-uc-access"
-  uc_role_arn  = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${local.uc_role_name}"
+  # Partition comes from the data source rather than a literal "aws" so the
+  # self-assume trust still resolves in GovCloud/China partitions.
+  uc_role_arn = "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:role/${local.uc_role_name}"
 }
 
 # UC storage credentials use a self-assuming role trusted by the Databricks
@@ -92,7 +96,7 @@ data "aws_iam_policy_document" "uc_assume" {
     actions = ["sts:AssumeRole"]
     principals {
       type        = "AWS"
-      identifiers = ["arn:aws:iam::414351767826:role/unity-catalog-prod-UCMasterRole-14S5ZJVKOTYTL"]
+      identifiers = [var.unity_catalog_master_role_arn]
     }
     condition {
       test     = "StringEquals"
@@ -105,7 +109,7 @@ data "aws_iam_policy_document" "uc_assume" {
     actions = ["sts:AssumeRole"]
     principals {
       type        = "AWS"
-      identifiers = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:root"]
+      identifiers = ["arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:root"]
     }
     condition {
       test     = "ArnEquals"
