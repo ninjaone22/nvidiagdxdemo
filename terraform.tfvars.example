@@ -1,0 +1,22 @@
+# Copy to terraform.tfvars and fill in. Never commit the real file.
+
+prefix                   = "meridianpay"
+aws_region               = "us-west-2"
+databricks_account_id    = "00000000-0000-0000-0000-000000000000"
+databricks_client_id     = "<oauth-service-principal-client-id>"
+databricks_client_secret = "<oauth-service-principal-secret>"
+workspace_admin_email    = "you@example.com"
+
+# Optional — defaults shown. Override the master role ARN only if you are
+# deploying outside the AWS commercial partition (GovCloud differs).
+# unity_catalog_master_role_arn = "arn:aws:iam::414351767826:role/unity-catalog-prod-UCMasterRole-14S5ZJVKOTYTL"
+# analyst_group_name            = "fraud-analysts"
+# corridors                     = ["US->MX", "US->EU", "US->BR", "US->IN", "US->PH"]
+# unrestricted_corridors        = ["US->MX"]
+
+tags = {
+  Project     = "meridianpay-interview-prep"
+  Environment = "sandbox"
+  ManagedBy   = "terraform"
+  Owner       = "ron"
+}
