@@ -1,0 +1,15 @@
+# Copy to terraform.tfvars and fill in. Never commit the real file.
+
+prefix                   = "meridianpay"
+aws_region               = "us-west-2"
+databricks_account_id    = "00000000-0000-0000-0000-000000000000"
+databricks_client_id     = "<oauth-service-principal-client-id>"
+databricks_client_secret = "<oauth-service-principal-secret>"
+workspace_admin_email    = "you@example.com"
+
+tags = {
+  Project     = "meridianpay-interview-prep"
+  Environment = "sandbox"
+  ManagedBy   = "terraform"
+  Owner       = "ron"
+}
